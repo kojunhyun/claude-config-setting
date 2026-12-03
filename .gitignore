@@ -48,3 +48,6 @@ skills/synced/
 
 # Claude Code runtime state (MCP discover verdicts 등, machine-local)
 state/
+
+# Claude Code skill trash (삭제된 synced skill 임시 보관, machine-local)
+skills/.trash/
