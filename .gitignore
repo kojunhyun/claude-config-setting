@@ -51,3 +51,6 @@ state/
 
 # Claude Code skill trash (삭제된 synced skill 임시 보관, machine-local)
 skills/.trash/
+
+# Claude Code rm-guard shim (세션별 생성되는 rm 대체 스크립트, 머신 절대경로 포함, machine-local)
+rm-guard/
