@@ -105,6 +105,8 @@ except: pass' "$ACCESS_FILE" 2>/dev/null || true)
 # Send /mcp into the active Claude pane via tmux. Independent of alert
 # suppression so we still attempt recovery every 5 min during outage,
 # while the Telegram alert itself only fires every 30 min.
+MCP_HEADER_RE='^[[:space:]]*(Manage )?MCP servers[[:space:]]*$'
+
 attempt_tmux_recovery() {
   local kind="$1"
   local now
@@ -149,8 +151,11 @@ attempt_tmux_recovery() {
   # spraying navigation keys (which would corrupt the user's input line).
   local snap
   snap=$("${tmux_cmd[@]}" capture-pane -p -t "$pane" 2>/dev/null || true)
-  if ! grep -q "Manage MCP servers" <<<"$snap"; then
-    log "${kind}: /mcp did not open UI (CC busy/generating). Will retry next tick."
+  # Header is "MCP servers" on current Claude Code ("Manage MCP servers" on
+  # older builds). Anchor to a whole line so transcript text can't match.
+  if ! grep -qE "$MCP_HEADER_RE" <<<"$snap"; then
+    printf '%s\n' "$snap" > "${LOG_FILE%.log}.last-fail-screen.txt" 2>/dev/null || true
+    log "${kind}: /mcp dialog header not found (CC busy, or dialog text changed — screen saved to ${LOG_FILE%.log}.last-fail-screen.txt). Will retry next tick."
     # No RECOVERY_FILE write → retry on next 2-min tick
     return 0
   fi
@@ -165,7 +170,7 @@ attempt_tmux_recovery() {
   local cursor="" downs=0 max_downs=60
   while :; do
     cursor=$("${tmux_cmd[@]}" capture-pane -p -t "$pane" 2>/dev/null \
-      | awk '/Manage MCP servers/ { h=1 } h && /^[[:space:]]*❯[[:space:]]/ { print; exit }' || true)
+      | awk -v re="$MCP_HEADER_RE" '$0 ~ re { h=1 } h && /^[[:space:]]*(❯|›|>)[[:space:]]/ { print; exit }' || true)
     [[ "$cursor" == *"plugin:telegram:telegram"* ]] && break
     if [[ -z "$cursor" ]] || (( downs >= max_downs )); then
       log "${kind}: telegram entry not reached (downs=${downs} cursor='${cursor}'). Escaping UI."
@@ -183,8 +188,9 @@ attempt_tmux_recovery() {
 
   # Step 6: Verify sub-menu shows Reconnect as focused option 1
   snap=$("${tmux_cmd[@]}" capture-pane -p -t "$pane" 2>/dev/null || true)
-  if ! grep -qE '^[[:space:]]*❯[[:space:]]*1\.[[:space:]]*Reconnect' <<<"$snap"; then
-    log "${kind}: sub-menu missing focused 'Reconnect' option. Escaping."
+  if ! grep -qE '^[[:space:]]*(❯|›|>)[[:space:]]*1\.[[:space:]]*Reconnect' <<<"$snap"; then
+    printf '%s\n' "$snap" > "${LOG_FILE%.log}.last-fail-screen.txt" 2>/dev/null || true
+    log "${kind}: sub-menu missing focused 'Reconnect' option (screen saved). Escaping."
     "${tmux_cmd[@]}" send-keys -t "$pane" Escape 2>/dev/null || true
     "${tmux_cmd[@]}" send-keys -t "$pane" Escape 2>/dev/null || true
     return 0
